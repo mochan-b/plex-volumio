@@ -33,58 +33,45 @@ npm test
 
 ## Installing on Volumio
 
-If you don't want to build the plugin yourself, switch to release branch that has pre-built dist/ folder. The following installation instructions apply to both the release branch and if you build the plugin yourself on the main branch.
+Two ways to install: download a pre-built release zip, or clone the repo. Both use Volumio's own `volumio plugin install` command, which copies the plugin into place (`/data/plugins/music_service/plex/`), runs `install.sh`, and registers it — no manual file copying or directory creation needed.
 
-### Option 1: volumio plugin install (recommended)
+### Option 1: Download a release zip
 
-1. Copy the required files to a temporary directory on the Volumio device:
-
-```bash
-scp -r index.js config.json UIConfig.json i18n/ install.sh uninstall.sh \
-  package.json plex.png dist/ \
-  volumio@<VOLUMIO_IP>:/tmp/plex-plugin/
-```
-
-2. SSH into the Volumio device and set up the plugin directory:
+1. Download the latest `plex-<version>.zip` from [Releases](https://github.com/mochan-b/plex-volumio/releases).
+2. Copy it to the Volumio device and extract it:
 
 ```bash
+scp plex-<version>.zip volumio@<VOLUMIO_IP>:~/
 ssh volumio@<VOLUMIO_IP>
-mkdir -p /data/plugins/music_service/plex
-cp -r /tmp/plex-plugin/* /data/plugins/music_service/plex/
+unzip plex-<version>.zip -d plex
+cd plex
 ```
 
 3. Install through Volumio's plugin system:
 
 ```bash
-cd /data/plugins/music_service/plex
 volumio plugin install
 ```
 
-4. Enable the plugin when prompted, or enable it from the Volumio UI under **Settings > Plugins > Installed Plugins**.
+### Option 2: Clone the git repo
 
-### Option 2: Manual install
-
-1. Copy the required files directly to the plugin directory:
+1. On the Volumio device (or any machine with git), clone the repo and switch to the `release` branch, which ships a pre-built `dist/`:
 
 ```bash
-scp -r index.js config.json UIConfig.json i18n/ install.sh uninstall.sh \
-  package.json plex.png dist/ \
-  volumio@<VOLUMIO_IP>:/data/plugins/music_service/plex/
+git clone https://github.com/mochan-b/plex-volumio.git
+cd plex-volumio
+git checkout release
 ```
 
-2. SSH into the device and run the install script:
+2. Install:
 
 ```bash
-ssh volumio@<VOLUMIO_IP>
-cd /data/plugins/music_service/plex
-./install.sh
+volumio plugin install
 ```
 
-3. Restart Volumio:
+After either option, enable the plugin from the UI under **Settings > Plugins > Installed Plugins**.
 
-```bash
-volumio vrestart
-```
+> **Updating an existing install**: after replacing the plugin files, disable and re-enable the plugin (or run `volumio vrestart`) so Volumio reloads the new code.
 
 ## Configuration
 
