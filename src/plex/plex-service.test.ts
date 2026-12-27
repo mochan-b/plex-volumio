@@ -358,11 +358,11 @@ describe("PlexService", () => {
   // ── getArtworkUrl ─────────────────────────────────────────────────
 
   describe("getArtworkUrl", () => {
-    it("builds a full artwork URL with authentication", () => {
+    it("builds a scaled artwork URL with authentication", () => {
       const url = service.getArtworkUrl("/library/metadata/1001/thumb/123");
 
       expect(url).toBe(
-        "http://192.168.1.100:32400/library/metadata/1001/thumb/123?X-Plex-Token=test-token",
+        "http://192.168.1.100:32400/photo/:/transcode?width=500&height=500&minSize=1&upscale=0&url=%2Flibrary%2Fmetadata%2F1001%2Fthumb%2F123&X-Plex-Token=test-token",
       );
     });
   });

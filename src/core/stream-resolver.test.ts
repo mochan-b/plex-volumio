@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { buildStreamUrl, buildResourceUrl } from "./stream-resolver.js";
+import { buildStreamUrl, buildResourceUrl, buildArtworkUrl } from "./stream-resolver.js";
 
 const connection = {
   host: "192.168.1.100",
@@ -230,5 +230,47 @@ describe("buildResourceUrl", () => {
     expect(url).toBe(
       "http://192.168.1.100:32400/library/metadata/1001/thumb/123?size=large&X-Plex-Token=abc123token"
     );
+  });
+});
+
+// ── buildArtworkUrl ─────────────────────────────────────────────────
+
+describe("buildArtworkUrl", () => {
+  it("builds a 500px photo-transcode URL", () => {
+    const url = buildArtworkUrl(
+      connection,
+      "/library/metadata/1001/thumb/1609459200"
+    );
+    expect(url).toBe(
+      "http://192.168.1.100:32400/photo/:/transcode?width=500&height=500&minSize=1&upscale=0&url=%2Flibrary%2Fmetadata%2F1001%2Fthumb%2F1609459200&X-Plex-Token=abc123token"
+    );
+  });
+
+  it("does not upscale images that are already smaller than the target", () => {
+    const url = buildArtworkUrl(connection, "/library/metadata/1001/thumb/123");
+    expect(url).toContain("upscale=0");
+    expect(url).toContain("minSize=1");
+  });
+
+  it("encodes the thumbnail path", () => {
+    const url = buildArtworkUrl(connection, "/library/metadata/1001/thumb/123");
+    expect(url).toContain("url=%2Flibrary%2Fmetadata%2F1001%2Fthumb%2F123");
+  });
+
+  it("handles special characters in token", () => {
+    const url = buildArtworkUrl(
+      { host: "10.0.0.1", port: 32400, token: "a&b=c" },
+      "/library/metadata/1001/thumb/123"
+    );
+    expect(url).toContain("X-Plex-Token=a%26b%3Dc");
+  });
+
+  it("uses https:// when https is true", () => {
+    const url = buildArtworkUrl(
+      { ...connection, https: true },
+      "/library/metadata/1001/thumb/1609459200"
+    );
+    expect(url).toMatch(/^https:\/\//);
+    expect(url).toContain("/photo/:/transcode?");
   });
 });
