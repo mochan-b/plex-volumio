@@ -4,6 +4,7 @@ var libQ = require('kew');
 var vconf = require('v-conf');
 
 module.exports = ControllerPlex;
+module.exports.buildConnectionOptions = buildConnectionOptions;
 
 function ControllerPlex(context) {
   this.context = context;
@@ -96,6 +97,130 @@ function parseConnUri(uri) {
   var m = (uri || '').match(/^(https?):\/\/([^:/]+)(?::(\d+))?/);
   if (!m) return null;
   return { protocol: m[1], host: m[2], port: Number(m[3]) || (m[1] === 'https' ? 443 : 80) };
+}
+
+// Within a server: local HTTP, local HTTPS, remote HTTPS, then remote HTTP.
+function connectionPreferenceRank(local, protocol) {
+  if (local && protocol === 'http') return 0;
+  if (local && protocol === 'https') return 1;
+  if (!local && protocol === 'https') return 2;
+  return 3;
+}
+
+function connectionOptionLabel(serverName, local, protocol, host, port) {
+  var scope = local ? 'local' : 'remote';
+  return serverName + ' \u2014 ' + scope + ' ' + protocol.toUpperCase()
+    + ' (' + host + ':' + port + ')';
+}
+
+function connectionOptionValue(serverId, host, port, protocol) {
+  return [serverId, host, String(port), protocol].join('|');
+}
+
+// Build the Select Server dropdown: grouped by Plex server, and within each
+// server ordered as local HTTP, local HTTPS, then remote HTTPS.
+function buildConnectionOptions(servers) {
+  var candidates = [];
+  (servers || []).forEach(function (s, serverIndex) {
+    (s.connections || []).forEach(function (c) {
+      var parsed = parseConnUri(c.uri);
+      var host = (parsed && parsed.host) ? parsed.host : c.address;
+      var port = (parsed && parsed.port) ? parsed.port : c.port;
+      var protocol = c.protocol;
+      var isRawIp = /^\d+\.\d+\.\d+\.\d+$/.test(host);
+
+      if (isNoisyAddress(host)) return;
+      if (protocol === 'https' && isRawIp) return;
+
+      candidates.push({
+        s: s,
+        c: c,
+        host: host,
+        port: port,
+        protocol: protocol,
+        serverIndex: serverIndex,
+      });
+
+      // Plex servers configured for "Secure connections: Required/Preferred"
+      // only advertise HTTPS in the cloud API.  Recover the HTTP option by
+      // decoding the IP that is encoded in the .plex.direct hostname.
+      if (protocol === 'https' && c.local) {
+        var dashIp = host.match(/^(\d+)-(\d+)-(\d+)-(\d+)\./);
+        if (dashIp) {
+          var rawIp = dashIp[1] + '.' + dashIp[2] + '.' + dashIp[3] + '.' + dashIp[4];
+          if (!isNoisyAddress(rawIp)) {
+            candidates.push({
+              s: s,
+              c: c,
+              host: rawIp,
+              port: port,
+              protocol: 'http',
+              serverIndex: serverIndex,
+            });
+          }
+        }
+      }
+    });
+  });
+
+  var groups = [];
+  var groupsById = Object.create(null);
+  candidates.forEach(function (item) {
+    var id = item.s.clientIdentifier;
+    if (!groupsById[id]) {
+      groupsById[id] = { serverIndex: item.serverIndex, items: [] };
+      groups.push(groupsById[id]);
+    }
+    groupsById[id].items.push(item);
+  });
+
+  groups.sort(function (a, b) {
+    return a.serverIndex - b.serverIndex;
+  });
+
+  var connectionOptions = [];
+  groups.forEach(function (group) {
+    group.items.sort(function (a, b) {
+      var rankDiff = connectionPreferenceRank(!!a.c.local, a.protocol)
+        - connectionPreferenceRank(!!b.c.local, b.protocol);
+      if (rankDiff !== 0) return rankDiff;
+      return connSortScore(a.host) - connSortScore(b.host);
+    });
+
+    var seen = Object.create(null);
+    group.items.forEach(function (item) {
+      var scope = item.c.local ? 'local' : 'remote';
+      var key = scope + '|' + item.protocol;
+      if (seen[key]) return;
+      seen[key] = true;
+      connectionOptions.push({
+        value: connectionOptionValue(item.s.clientIdentifier, item.host, item.port, item.protocol),
+        label: connectionOptionLabel(item.s.name, !!item.c.local, item.protocol, item.host, item.port),
+      });
+    });
+  });
+
+  // Fallback: if filtering removed everything, show raw HTTP connections.
+  if (connectionOptions.length === 0) {
+    (servers || []).forEach(function (s) {
+      var fallback = [];
+      (s.connections || []).forEach(function (c) {
+        if (c.protocol !== 'http') return;
+        fallback.push(c);
+      });
+      fallback.sort(function (a, b) {
+        return connectionPreferenceRank(!!a.local, 'http') - connectionPreferenceRank(!!b.local, 'http');
+      });
+      fallback.forEach(function (c) {
+        connectionOptions.push({
+          value: connectionOptionValue(s.clientIdentifier, c.address, c.port, 'http'),
+          label: connectionOptionLabel(s.name, !!c.local, 'http', c.address, c.port),
+        });
+      });
+    });
+  }
+
+  return connectionOptions;
 }
 
 
@@ -479,69 +604,7 @@ ControllerPlex.prototype.checkPlexLogin = function () {
               return;
             }
 
-            // 1. Collect all candidates after basic filtering.
-            var candidates = [];
-            servers.forEach(function (s) {
-              (s.connections || []).forEach(function (c) {
-                var parsed = parseConnUri(c.uri);
-                var host = (parsed && parsed.host) ? parsed.host : c.address;
-                var port = (parsed && parsed.port) ? parsed.port : c.port;
-                var protocol = c.protocol;
-                var isRawIp = /^\d+\.\d+\.\d+\.\d+$/.test(host);
-
-                if (isNoisyAddress(host)) return;
-                if (protocol === 'https' && isRawIp) return;
-
-                candidates.push({ s: s, c: c, host: host, port: port, protocol: protocol });
-
-                // Plex servers configured for "Secure connections: Required/Preferred"
-                // only advertise HTTPS in the cloud API.  Recover the HTTP option by
-                // decoding the IP that is encoded in the .plex.direct hostname.
-                if (protocol === 'https' && c.local) {
-                  var dashIp = host.match(/^(\d+)-(\d+)-(\d+)-(\d+)\./);
-                  if (dashIp) {
-                    var rawIp = dashIp[1] + '.' + dashIp[2] + '.' + dashIp[3] + '.' + dashIp[4];
-                    if (!isNoisyAddress(rawIp)) {
-                      candidates.push({ s: s, c: c, host: rawIp, port: port, protocol: 'http' });
-                    }
-                  }
-                }
-              });
-            });
-
-            // 2. Sort so that lower 192.168.x.x third-octets come first,
-            //    ensuring real LAN IPs (192.168.0/1.x) beat Docker ones (192.168.16.x+).
-            candidates.sort(function (a, b) {
-              return connSortScore(a.host) - connSortScore(b.host);
-            });
-
-            // 3. Deduplicate: keep only the first (best) connection per
-            //    (server × local/remote × protocol) group.
-            var seen = Object.create(null);
-            var connectionOptions = [];
-            candidates.forEach(function (item) {
-              var scope = item.c.local ? 'local' : 'remote';
-              var key = item.s.clientIdentifier + '|' + scope + '|' + item.protocol;
-              if (seen[key]) return;
-              seen[key] = true;
-              var label = item.s.name + ' \u2014 ' + scope + ' ' + item.protocol.toUpperCase()
-                + ' (' + item.host + ':' + item.port + ')';
-              var value = [item.s.clientIdentifier, item.host, String(item.port), item.protocol].join('|');
-              connectionOptions.push({ value: value, label: label });
-            });
-
-            // Fallback: if filtering removed everything, show raw HTTP connections.
-            if (connectionOptions.length === 0) {
-              servers.forEach(function (s) {
-                (s.connections || []).forEach(function (c) {
-                  if (c.protocol !== 'http') return;
-                  var scope = c.local ? 'local' : 'remote';
-                  var label = s.name + ' \u2014 ' + scope + ' HTTP (' + c.address + ':' + c.port + ')';
-                  var value = [s.clientIdentifier, c.address, String(c.port), 'http'].join('|');
-                  connectionOptions.push({ value: value, label: label });
-                });
-              });
-            }
+            var connectionOptions = buildConnectionOptions(servers);
 
             state.authToken = pin.authToken;
             state.servers = servers;

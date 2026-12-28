@@ -9,7 +9,7 @@
 import type { PlexApiClient } from "./api-client.js";
 import type { Library, Artist, Album, Track, Playlist, PaginatedResult } from "../types/index.js";
 import { parseLibraries, parseArtists, parseAlbums, parseTracks, parsePlaylists } from "../core/parser.js";
-import { buildStreamUrl, buildResourceUrl } from "../core/stream-resolver.js";
+import { buildStreamUrl, buildArtworkUrl } from "../core/stream-resolver.js";
 import type { PlexConnection } from "../core/stream-resolver.js";
 
 export interface PlayableTrack extends Track {
@@ -195,8 +195,8 @@ export class PlexService {
     return buildStreamUrl({ ...this.connection, trackKey: streamKey });
   }
 
-  /** Build a full artwork URL from a relative Plex thumbnail path. */
+  /** Build a scaled artwork URL from a relative Plex thumbnail path. */
   getArtworkUrl(path: string): string {
-    return buildResourceUrl(this.connection, path);
+    return buildArtworkUrl(this.connection, path);
   }
 }

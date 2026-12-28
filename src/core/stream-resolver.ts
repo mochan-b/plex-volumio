@@ -43,8 +43,11 @@ export function buildStreamUrl(options: StreamOptions): string {
   return buildDirectUrl(base, token, trackKey);
 }
 
+/** Target artwork size in pixels. Matches the Jellyfin plugin's 500×500 cap. */
+export const ARTWORK_SIZE = 500;
+
 /**
- * Build a full URL for a relative Plex resource path (e.g. artwork thumbnails).
+ * Build a full URL for a relative Plex resource path.
  * Appends the authentication token as a query parameter.
  */
 export function buildResourceUrl(connection: PlexConnection, path: string): string {
@@ -52,6 +55,27 @@ export function buildResourceUrl(connection: PlexConnection, path: string): stri
   const scheme = useHttps ? "https" : "http";
   const sep = path.includes("?") ? "&" : "?";
   return `${scheme}://${host}:${port}${path}${sep}X-Plex-Token=${encodeURIComponent(token)}`;
+}
+
+/**
+ * Build a Plex photo-transcoder URL that returns artwork scaled to ARTWORK_SIZE.
+ *
+ * Plex listing metadata does not include image dimensions, so every thumbnail
+ * is requested through `/photo/:/transcode`. `upscale=0` leaves images that are
+ * already smaller than the target unchanged.
+ */
+export function buildArtworkUrl(connection: PlexConnection, path: string): string {
+  const { host, port, token, https: useHttps = false } = connection;
+  const scheme = useHttps ? "https" : "http";
+  const params = new URLSearchParams({
+    width: String(ARTWORK_SIZE),
+    height: String(ARTWORK_SIZE),
+    minSize: "1",
+    upscale: "0",
+    url: path,
+    "X-Plex-Token": token,
+  });
+  return `${scheme}://${host}:${port}/photo/:/transcode?${params.toString()}`;
 }
 
 function buildDirectUrl(base: string, token: string, trackKey: string): string {
